@@ -116,7 +116,7 @@ class Kiwoom:
     def order(self, side, code, qty, price=None):
         """price가 있으면 지정가, 없으면 시장가로 주문합니다."""
         if os.environ.get("DRY_RUN", "1") != "0":
-            raise KiwoomError("DRY_RUN이 켜져 있어 주문하지 않았습니다. .env에서 DRY_RUN=0으로 바꿔 주세요.")
+            raise KiwoomError("DRY_RUN이 켜져 있어 주문하지 않았습니다. 주문하려면 bash trade.sh를 써 주세요.")
         api_id = {"buy": "kt10000", "sell": "kt10001"}[side]
         body = {"dmst_stex_tp": "KRX", "stk_cd": code, "ord_qty": str(int(qty)),
                 "ord_uv": str(int(price)) if price else "", "trde_tp": "0" if price else "3",

@@ -50,7 +50,7 @@ def scan(days):
     today = c.today()
     rows = dart.new_buybacks(today - timedelta(days=days), today)
     print(f"최근 {days}일 자사주 공시 {len(rows)}건" + ("" if llm.ready else " (LLM 없이 확인)"))
-    results = [review(dart, kiwoom, llm, r) for r in rows]
+    results = [review(dart, kiwoom, llm, r, until=today) for r in rows]
     results.sort(key=lambda x: (-x["weight"], -x["ratio"]))
     with open("result.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
@@ -198,6 +198,8 @@ def main(args):
     elif cmd == "run":
         if os.environ.get("DRY_RUN", "1") != "0":
             sys.exit("지금은 주문이 꺼져 있습니다. 모의투자로 매매하려면 bash trade.sh로 시작해 주세요.")
+        for name in ("DART_KEY", "KIWOOM_MOCK_APPKEY", "KIWOOM_MOCK_SECRET"):
+            c.key(name)                  # 키가 없으면 매매를 시작하지 않고 바로 알려 줍니다
         Agent(Dart(), Kiwoom(), LLM(), Store()).run()
     elif cmd == "status":
         status(Store())

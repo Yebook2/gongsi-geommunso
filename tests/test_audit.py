@@ -204,3 +204,29 @@ def test_korean_date_on_any_server(monkeypatch):
             return d.datetime(2027, 2, 14, 23, 30, tzinfo=d.timezone.utc).astimezone(tz)
     monkeypatch.setattr(c, "datetime", Fixed)
     assert c.today() == date(2027, 2, 15)
+
+
+def test_run_without_keys_stops_at_once(monkeypatch, tmp_path):
+    from gongsi import __main__ as m
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DRY_RUN", "0")
+    for name in c.SECRET_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(c.SetupError):
+        m.main(["run"])
+
+
+def test_scan_reads_corrected_amount(monkeypatch, tmp_path):
+    from gongsi import __main__ as m
+    seen = []
+    monkeypatch.chdir(tmp_path)
+
+    class FakeDart:
+        def new_buybacks(self, begin, end):
+            return [{"rcept_dt": "20270212", "stock_code": "000001", "corp_name": "가", "report_nm": "나", "rcept_no": "1"}]
+    monkeypatch.setattr(m, "Dart", FakeDart)
+    monkeypatch.setattr(m, "Kiwoom", lambda: None)
+    monkeypatch.setattr(m, "review", lambda d, k, l, row, until=None: seen.append(until) or
+                        {"row": row, "weight": 0, "ratio": 0, "checks": []})
+    m.scan(7)
+    assert seen == [c.today()]
