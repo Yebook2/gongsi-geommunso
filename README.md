@@ -35,10 +35,12 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python -m gongsi redteam        # 키 없이 바로 해 볼 수 있습니다
 python backtest/report.py       # 과거 시험 결과
+```
 
-cp .env.example .env            # .env를 열어 키를 채웁니다
-python -m gongsi check          # 연결 확인
-python -m gongsi scan 7         # 최근 7일 공시 확인, 주문 없음
+연결 확인은 한 줄로 합니다. 설치하고, 키를 물어본 뒤, 연결과 최근 7일 공시를 확인합니다. 주문은 내지 않습니다.
+
+```bash
+bash setup.sh
 ```
 
 자동 매매는 `.env`에서 `DRY_RUN=0`으로 바꾼 뒤 시작합니다. 장 시작 전에 켜고, 장이 끝날 때까지 컴퓨터가 잠들지 않게 해야 합니다.

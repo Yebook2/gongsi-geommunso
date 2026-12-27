@@ -9,3 +9,4 @@ __pycache__/
 .pytest_cache/
 .venv/
 .DS_Store
+check_result.txt

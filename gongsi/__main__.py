@@ -1,5 +1,6 @@
 """공시검문소
 
+  python -m gongsi keys            .env에 키를 넣습니다(다시 넣으려면 keys keys)
   python -m gongsi check           키와 연결을 확인합니다
   python -m gongsi scan 7          최근 7일 자사주 공시를 확인합니다(주문 없음)
   python -m gongsi run             자동 매매를 시작합니다(모의투자)
@@ -11,8 +12,10 @@
   python -m gongsi buy 005930 1    연결 시험용으로 1주를 삽니다(sell도 같음)
 """
 import csv
+import getpass
 import json
 import os
+import re
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -55,17 +58,55 @@ def scan(days):
     print("\nresult.csv에 저장했습니다. 과거 결과가 미래 수익을 보장하지는 않습니다.")
 
 
+def keys(again):
+    """비어 있는 키만 물어서 .env에 저장합니다. 화면에는 보이지 않습니다."""
+    path = Path(".env")
+    text = path.read_text(encoding="utf-8")
+    for name, label in (("DART_KEY", "OpenDART 인증키"), ("KIWOOM_MOCK_APPKEY", "키움 모의투자 앱키"),
+                        ("KIWOOM_MOCK_SECRET", "키움 모의투자 시크릿키")):
+        if again or re.search(rf"^{name}=[ \t]*$", text, re.M):
+            value = getpass.getpass(f"{label} (붙여넣고 Enter, 아직 없으면 그냥 Enter): ").strip()
+            if value:
+                text = re.sub(rf"^{name}=.*$", lambda m: f"{name}={value}", text, flags=re.M)
+    path.write_text(text, encoding="utf-8")
+
+
 def check():
+    """하나가 안 돼도 나머지를 마저 확인합니다."""
     dart, kiwoom, llm = Dart(), Kiwoom(), LLM()
     today = date.today()
-    print("OpenDART 연결됨, 최근 3일 주요사항보고", len(dart.list(today - timedelta(days=3), today, "B")), "건")
-    i = kiwoom.info("005930")
-    print(f"키움 모의투자 연결됨, {i['name']} {i['price']:,.0f}원, 시가총액 {i['cap']:,.0f}억 원")
-    print(f"추정 자산 {kiwoom.account()['asset']:,.0f}원, 주문 가능 {kiwoom.cash():,.0f}원")
-    if llm.ready:
-        print("LLM 연결됨", llm.ask_json("JSON만 답합니다.", '{"ok": true} 를 그대로 답해 주세요.'))
-    else:
-        print("LLM은 설정하지 않았습니다. 예전 약속을 확인하지 못해 비중을 절반으로 줄입니다")
+
+    def opendart():
+        rows = dart.list(today - timedelta(days=7), today, "B")
+        return f"최근 7일 주요사항보고 {len(rows)}건"
+
+    def document():
+        rows = dart.new_buybacks(today - timedelta(days=30), today)
+        if not rows:
+            return "최근 30일 자사주 공시가 없어 넘어갑니다"
+        amount = dart.amount(rows[0])
+        return (f"{rows[0]['corp_name']} {rows[0]['report_nm'].strip()}, 원문 {len(dart.document(rows[0]['rcept_no'])):,}자, "
+                f"약속 금액 {f'{amount:,}원' if amount else '없음'}")
+
+    def quote():
+        i = kiwoom.info("005930")
+        bars = kiwoom.daily("005930", f"{today:%Y%m%d}")
+        return f"{i['name']} {i['price']:,.0f}원, 시가총액 {i['cap']:,.0f}억 원, 일봉 {len(bars)}일치"
+
+    def account():
+        return f"추정 자산 {kiwoom.account()['asset']:,.0f}원, 주문 가능 {kiwoom.cash():,.0f}원"
+
+    def model():
+        if not llm.ready:
+            return "설정하지 않음. 예전 약속을 확인하지 못해 비중을 절반으로 줄입니다"
+        return str(llm.ask_json("JSON만 답합니다.", '{"ok": true} 를 그대로 답해 주세요.'))
+
+    for name, test in (("OpenDART 목록", opendart), ("OpenDART 원문", document), ("키움 시세", quote),
+                       ("키움 계좌", account), ("LLM", model)):
+        try:
+            print(f"[됨] {name}: {test()}")
+        except Exception as error:
+            print(f"[안 됨] {name}: {c.redact(error)}")
     print("주문:", "꺼짐(DRY_RUN=1)" if os.environ.get("DRY_RUN", "1") != "0" else "켜짐(모의투자)")
 
 
@@ -93,6 +134,9 @@ def why(store, code):
 
 
 def main(args):
+    if args and args[0] == "keys":
+        keys("keys" in args[1:])
+        return
     c.load_env()
     if not args:
         print(__doc__)
