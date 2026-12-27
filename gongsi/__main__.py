@@ -10,6 +10,7 @@
   python -m gongsi resume          다시 사도록 합니다
   python -m gongsi collect         과거 공시를 data 폴더에 모읍니다(시험용)
   python -m gongsi redteam         가짜 호재 시험을 합니다(키 없이 가능)
+  python -m gongsi trial           1주를 샀다가 팔아 주문을 시험합니다(장중에만)
   python -m gongsi buy 005930 1    연결 시험용으로 1주를 삽니다(sell도 같음)
 """
 import csv
@@ -30,6 +31,7 @@ from .llm import LLM, LLMError
 from .redteam import run as redteam
 from .review import review
 from .store import Store
+from .trial import trial
 
 
 def show(res):
@@ -179,7 +181,7 @@ def main(args):
         check()
     elif cmd == "run":
         if os.environ.get("DRY_RUN", "1") != "0":
-            sys.exit("지금은 주문이 꺼져 있습니다. 모의투자로 매매하려면 .env에서 DRY_RUN=0으로 바꿔 주세요.")
+            sys.exit("지금은 주문이 꺼져 있습니다. 모의투자로 매매하려면 bash trade.sh로 시작해 주세요.")
         Agent(Dart(), Kiwoom(), LLM(), Store()).run()
     elif cmd == "status":
         status(Store())
@@ -195,6 +197,8 @@ def main(args):
         collect(Dart())
     elif cmd == "redteam":
         redteam(LLM())
+    elif cmd == "trial":
+        trial(Kiwoom())
     elif cmd in ("buy", "sell") and rest:
         print("주문번호", Kiwoom().order(cmd, rest[0], int(rest[1]) if len(rest) > 1 else 1))
     else:

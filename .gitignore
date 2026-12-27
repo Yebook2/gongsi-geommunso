@@ -11,3 +11,4 @@ __pycache__/
 .venv/
 .DS_Store
 check_result.txt
+order_result.txt

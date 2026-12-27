@@ -45,10 +45,16 @@ python backtest/report.py       # 과거 시험 결과
 bash setup.sh
 ```
 
-자동 매매는 `.env`에서 `DRY_RUN=0`으로 바꾼 뒤 시작합니다. 장 시작 전에 켜고, 장이 끝날 때까지 컴퓨터가 잠들지 않게 해야 합니다.
+주문이 되는지는 장중에 1주를 샀다가 바로 팔아 확인합니다. 결과는 `order_result.txt`에 남습니다.
 
 ```bash
-caffeinate -i python -m gongsi run
+bash trade.sh test
+```
+
+자동 매매는 평일 8시 20분 전에 시작합니다. 직전 거래일에 나온 공시를 확인하고 9시에 주문합니다. 9시 30분 뒤에 켜면 그날은 새로 사지 않습니다. 장이 끝날 때까지 맥북 덮개를 열고 전원을 연결해 둡니다.
+
+```bash
+bash trade.sh
 ```
 
 | 명령 | 하는 일 |
