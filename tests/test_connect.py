@@ -15,7 +15,7 @@ from gongsi.kiwoom import Kiwoom, KiwoomError, safe_url
 
 
 class H(BaseHTTPRequestHandler):
-    seen, expire = [], False
+    seen, expire, busy = [], False, False
 
     def log_message(self, *a):
         pass
@@ -46,10 +46,13 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/oauth2/token":
+            if H.busy:
+                H.busy = False
+                return self.out({"return_code": 5, "return_msg": "허용된 요청 개수를 초과하였습니다[1700:...]"})
             return self.out({"token": "TOKEN", "return_code": 0})
         if H.expire:
             H.expire = False
-            return self.out({"return_code": 3}, 401)
+            return self.out({"return_code": 3, "return_msg": "인증 실패[8005:Token이 유효하지 않습니다]"})
         i = self.headers["api-id"]
         H.seen.append((i, body))
         self.out({"kt00018": {"prsm_dpst_aset_amt": "000001000000", "acnt_evlt_remn_indv_tot": [
@@ -121,3 +124,23 @@ def test_names():
              "자기주식취득결정(자회사의 주요경영사항)", "주요사항보고서(자기주식취득신탁계약해지결정)"]
     assert len(find([{"report_nm": n} for n in names], c.BUYBACK)) == 1
     assert to_text("<TITLE>가</TITLE><P>나&nbsp;다</P>".encode()) == "가\n나 다"
+
+
+def test_login_waits_when_busy(server):
+    H.busy = True
+    assert Kiwoom(server, pause=0).account()["asset"] == 1_000_000
+
+
+def test_key_shape(monkeypatch, tmp_path, capsys):
+    from gongsi import __main__ as m
+    dart, app, secret = "a1" * 20, "Ab_-" * 10, "Cd_-" * 10
+    typed = iter(["bash setup.sh", dart + "\n", dart, "\x1b[200~" + app + "\x1b[201~", ""])
+    monkeypatch.setattr(m.getpass, "getpass", lambda *_: next(typed))
+    (tmp_path / ".env").write_text("DART_KEY=wrong\nKIWOOM_MOCK_APPKEY=\nKIWOOM_MOCK_SECRET=short\nDRY_RUN=1\n")
+    m.keys(False)
+    assert (tmp_path / ".env").read_text() == f"DART_KEY={dart}\nKIWOOM_MOCK_APPKEY={app}\nKIWOOM_MOCK_SECRET=\nDRY_RUN=1\n"
+    out = capsys.readouterr().out
+    assert "wrong" not in out and dart not in out
+    monkeypatch.setattr(m.getpass, "getpass", lambda *_: secret)
+    m.keys(False)                                        # 이제 비어 있는 시크릿키만 묻습니다
+    assert f"KIWOOM_MOCK_SECRET={secret}" in (tmp_path / ".env").read_text()

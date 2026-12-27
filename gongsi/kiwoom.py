@@ -1,5 +1,6 @@
 """키움 REST API 모의투자 연결"""
 import os
+import re
 import time
 from urllib.parse import urlparse
 
@@ -32,13 +33,16 @@ class Kiwoom:
         self.pause = pause
         self.token = None
 
-    def login(self):
+    def login(self, retry=True):
         body = {"grant_type": "client_credentials", "appkey": c.key("KIWOOM_MOCK_APPKEY"),
                 "secretkey": c.key("KIWOOM_MOCK_SECRET")}
         try:
             data = requests.post(f"{self.url}/oauth2/token", json=body, timeout=20).json()
         except (requests.RequestException, ValueError) as error:
             raise KiwoomError(f"로그인 실패: {c.redact(error)}") from None
+        if not data.get("token") and retry and "1700" in str(data.get("return_msg")):
+            time.sleep(1.5)              # 로그인은 짧은 시간에 여러 번 할 수 없습니다
+            return self.login(retry=False)
         if not data.get("token"):
             raise KiwoomError(f"로그인 실패: {c.redact(data.get('return_msg'))}")
         self.token = data["token"]
@@ -58,10 +62,12 @@ class Kiwoom:
                 time.sleep(self.pause * 3)
                 return self.call(path, api_id, body, retry=False)
             raise KiwoomError(f"{api_id}: {c.redact(error)}") from None
-        if r.status_code == 401 and retry:   # 토큰이 만료되면 다시 로그인합니다
+        message = str(data.get("return_msg"))
+        # 토큰이 만료됐거나 IP가 바뀌면 다시 로그인합니다
+        if retry and (r.status_code == 401 or re.search(r"\b(8005|8010)\b", message)):
             self.token = None
             return self.call(path, api_id, body, retry=False)
-        if r.status_code == 429 and retry:
+        if retry and (r.status_code == 429 or re.search(r"\b170[0-2]\b", message)):
             time.sleep(1.5)
             return self.call(path, api_id, body, retry=False)
         if r.status_code >= 400 or str(data.get("return_code", 0)) != "0":

@@ -58,16 +58,45 @@ def scan(days):
     print("\nresult.csv에 저장했습니다. 과거 결과가 미래 수익을 보장하지는 않습니다.")
 
 
+def key_problem(name, value, others):
+    """키 모양이 맞는지만 봅니다. 값은 화면에 보여주지 않습니다."""
+    if name == "DART_KEY":
+        if not re.fullmatch(r"[0-9A-Za-z]{40}", value):
+            return f"OpenDART 인증키는 영문과 숫자 40자리인데 {len(value)}자가 들어왔습니다"
+    elif not re.fullmatch(r"[0-9A-Za-z_+/=-]{20,}", value):
+        return f"키움 키 모양이 아닙니다({len(value)}자)"
+    if value in others:
+        return "다른 칸에 넣은 키와 같습니다"
+    return None
+
+
 def keys(again):
-    """비어 있는 키만 물어서 .env에 저장합니다. 화면에는 보이지 않습니다."""
+    """비어 있거나 모양이 틀린 키만 물어서 .env에 저장합니다. 입력한 글자는 화면에 보이지 않습니다."""
     path = Path(".env")
     text = path.read_text(encoding="utf-8")
+    done = []
     for name, label in (("DART_KEY", "OpenDART 인증키"), ("KIWOOM_MOCK_APPKEY", "키움 모의투자 앱키"),
                         ("KIWOOM_MOCK_SECRET", "키움 모의투자 시크릿키")):
-        if again or re.search(rf"^{name}=[ \t]*$", text, re.M):
-            value = getpass.getpass(f"{label} (붙여넣고 Enter, 아직 없으면 그냥 Enter): ").strip()
-            if value:
-                text = re.sub(rf"^{name}=.*$", lambda m: f"{name}={value}", text, flags=re.M)
+        m = re.search(rf"^{name}=(.*)$", text, re.M)
+        value = m.group(1).strip() if m else ""
+        if value and key_problem(name, value, done):
+            print(f"저장된 {label}가 잘못돼 지웠습니다: {key_problem(name, value, done)}")
+            value = ""
+        if again or not value:
+            while True:
+                new = getpass.getpass(f"{label} (붙여넣고 Enter, 아직 없으면 그냥 Enter): ")
+                new = re.sub(r"\x1b\[\d+~|\s", "", new)
+                problem = new and key_problem(name, new, done)
+                if not problem:
+                    break
+                print(f"  {problem}. 다시 넣어 주세요.")
+            if new:
+                print(f"  {len(new)}자 받았습니다.")
+            value = new or value
+        if value:
+            done.append(value)
+        line = f"{name}={value}"
+        text = re.sub(rf"^{name}=.*$", lambda _: line, text, flags=re.M) if m else text + f"\n{line}\n"
     path.write_text(text, encoding="utf-8")
 
 
