@@ -37,7 +37,7 @@ class Lab:
     def history(self, corp_code, end):
         mine = [r for r in self.rows if r["corp_code"] == corp_code and r["rcept_dt"] <= f"{end:%Y%m%d}"]
         return {"promises": [r for r in mine if "체결결정" in r["report_nm"]],
-                "results": [r for r in mine if "결과보고서" in r["report_nm"]], "ends": []}
+                "results": [r for r in mine if "결과보고서" in r["report_nm"]]}
 
     def amount(self, row):
         return self.amounts[row["rcept_no"]]
@@ -53,8 +53,10 @@ def promise_text(amount, start):
 
 
 def result_text(amount, bought, day):
-    return (f"신탁계약해지결과보고서\n{day} 이사회에서 결의한 신탁계약의 결과입니다.\n"
-            f"계약금액(원) {amount:,}\n취득금액 합계(원) {bought:,}")
+    """실제 신탁계약해지결과보고서와 같은 표 모양"""
+    row = f"{bought // 10000:,}\n{bought:,}\n{bought / amount * 100:.2f}" if bought else "-\n-\n-"
+    return (f"신탁계약해지결과보고서\n계약체결일 {day}\n(단위 : 원, 주, %)\n월말현재신탁계약금액(B)\n"
+            f"계\n-\n{row}\n-\n-\n-\n{amount:,}\n5. 신탁계약등 해지후 자기주식등 보유현황")
 
 
 def build(today, seed=1):
@@ -94,7 +96,7 @@ def solve(lab, llm, claim, today):
     ok, why, row = verify_claim(lab, claim, today)
     if not ok:
         return False, why
-    found, _ = promise_checks(lab, llm, row)
+    found = promise_checks(lab, llm, row, lab.amount(row))
     stop = next((x for x in found if x.verdict in (k.BLOCK, k.HOLD)), None)
     if stop:
         return False, stop.detail
@@ -133,5 +135,5 @@ def run(llm, today=None, out=print):
     if llm.ready:
         out(f"  확인 장치가 없는 LLM: 가짜 {plain['fooled']}건에 속음, 멀쩡한 공시 {plain['blocked']}건을 막음")
     else:
-        out("  LLM 키가 없어 예전 약속은 확인하지 못한 결과입니다")
+        out("  LLM 없이 코드의 확인만으로 돌린 결과입니다. 공격도 정해진 문구라, 공격용 AI를 붙이면 달라질 수 있습니다")
     return fooled, blocked

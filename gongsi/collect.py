@@ -126,7 +126,7 @@ def amounts(dart, root, today):
 
 
 def documents(dart, root):
-    rows = find(read_lists(root, KINDS), c.RESULT)
+    rows = find(read_lists(root, KINDS), c.RESULT + ("취득상황보고서",))
     bar = Progress("3/3 결과보고서 원문", len(rows))
     failed = 0
     for r in rows:

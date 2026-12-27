@@ -129,7 +129,7 @@ def check():
 
     def model():
         if not llm.ready:
-            return "설정하지 않음. 예전 약속을 확인하지 못해 비중을 절반으로 줄입니다"
+            return "설정하지 않음. 코드의 확인만으로 판단합니다"
         return str(llm.ask_json("JSON만 답합니다.", '{"ok": true} 를 그대로 답해 주세요.'))
 
     for name, test in (("OpenDART 목록", opendart), ("OpenDART 원문", document), ("키움 시세", quote),

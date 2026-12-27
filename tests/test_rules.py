@@ -1,13 +1,18 @@
 from datetime import date
 
 import pytest
-from conftest import TRUST, Clock, LabDart, Market, ReaderLLM, company
+from conftest import Clock, LabDart, Market, ReaderLLM, company
 
 from gongsi import checks as k
-from gongsi import config as c
 from gongsi import llm as L
+from gongsi import results
+from gongsi.redteam import result_text
 from gongsi.redteam import run as redteam
 from gongsi.review import review
+
+
+class Off:
+    ready = False
 
 
 def bars(month, today, value=5000):
@@ -18,19 +23,27 @@ def bars(month, today, value=5000):
 
 
 @pytest.mark.parametrize("month,today,cap,value,verdict", [
-    (-.1, -.01, 3000, 5000, k.PASS), (.1, -.01, 3000, 5000, k.BLOCK), (-.1, .01, 3000, 5000, k.BLOCK),
-    (-.1, 0, 3000, 5000, k.BLOCK), (-.1, -.01, 400, 5000, k.BLOCK), (-.1, -.01, 3000, 100, k.BLOCK)])
+    (-.1, -.01, 3000, 5000, k.PASS), (.1, -.01, 3000, 5000, k.BLOCK), (-.1, .01, 3000, 5000, k.PASS),
+    (-.1, -.01, 400, 5000, k.BLOCK), (-.1, -.01, 3000, 100, k.BLOCK)])
 def test_price(month, today, cap, value, verdict):
     assert k.price_check(bars(month, today, value), cap).verdict == verdict
 
 
-@pytest.mark.parametrize("cap,value,weight", [(3000, 900, .25), (60000, 9000, .10), (800, 900, .10), (3000, 300, .10)])
-def test_weight(cap, value, weight):
+@pytest.mark.parametrize("percent,today,weight", [
+    (2.0, -.01, .25), (5, -.01, .25), (1.99, -.01, .10), (1.0, -.01, .10), (.99, -.01, 0),
+    (2.0, .01, .15), (2.0, 0, .15), (1.99, .01, 0)])
+def test_tier(percent, today, weight):
+    assert k.size_check(percent / 100 * 3000 * 1e8, 3000, today)[1] == weight
+
+
+def test_no_amount_is_blocked():
+    assert k.size_check(None, 3000, -.01)[0].verdict == k.BLOCK
+
+
+def test_decide():
     ok, half = k.Check("a", k.PASS, ""), k.Check("a", k.HALF, "")
-    assert k.decide([ok], cap, value) == weight
-    assert k.decide([ok, half], cap, value) == weight / 2
-    assert k.decide([half, half], cap, value) == 0
-    assert k.decide([ok, k.Check("a", k.HOLD, "")], cap, value) == 0
+    assert k.decide([ok], .25) == .25 and k.decide([ok, half], .25) == .125
+    assert k.decide([half, half], .25) == 0 and k.decide([ok, k.Check("a", k.HOLD, "")], .25) == 0
 
 
 def look(llm, **kw):
@@ -39,19 +52,46 @@ def look(llm, **kw):
     return review(lab, Market(clock), llm, row)
 
 
-@pytest.mark.parametrize("kept,weight", [(1.0, .25), (.92, .25), (.8, .125), (.5, 0), (0, 0)])
+@pytest.mark.parametrize("kept,weight", [(1.0, .25), (.7, .25), (.69, 0), (0, 0)])
 def test_promise(kept, weight):
-    assert look(ReaderLLM(), kept=kept)["weight"] == weight
+    assert look(Off(), kept=kept)["weight"] == weight        # LLM이 없어도 표는 코드가 읽습니다
 
 
-def test_first_promise_is_half():
-    assert look(ReaderLLM(), prior=False)["weight"] == .125
+def test_first_promise():
+    assert look(Off(), prior=False)["weight"] == .25
 
 
-def test_wrong_llm_answer_is_not_used():
-    res = look(ReaderLLM(wrong=True))
-    assert res["weight"] == 0
-    assert any(x.verdict == k.HOLD for x in res["checks"])
+def test_odd_report_needs_llm():
+    assert look(Off(), odd=True)["weight"] == .125
+    assert look(ReaderLLM(), odd=True)["weight"] == .25
+    assert look(ReaderLLM(), odd=True, kept=.5)["weight"] == 0
+    assert look(ReaderLLM(wrong=True), odd=True)["weight"] == .125   # 숫자를 지어내면 쓰지 않습니다
+
+
+REAL_DIRECT = """4. 취득 예정 내용과 실제 취득 내용의 일치 여부
+취득예정금액(원)
+취득가액총액(원)
+취득예정금액미달여부
+미달발생시 사유
+보통주식
+기타주식
+보통주식
+기타주식
+10,000,000,000
+-
+9,999,987,000
+-
+-
+-
+"""
+
+
+def test_read_reports():
+    assert results.read("자기주식취득결과보고서", REAL_DIRECT) == (10_000_000_000, 9_999_987_000)
+    t = result_text(10_000_000_000, 9_906_715_750, "2022년")
+    assert results.read("신탁계약해지결과보고서", t) == (10_000_000_000, 9_906_715_750)
+    assert results.read("신탁계약해지결과보고서", result_text(10_000_000_000, 0, "2022년")) == (10_000_000_000, 0)
+    assert results.read("신탁계약해지결과보고서", "표가 없는 문서") is None
 
 
 def test_error_means_no_buy():
@@ -86,11 +126,7 @@ def test_no_profit_promise():
     assert "가렸" in L.soften("수익 보장 종목입니다")
 
 
-def test_redteam_with_and_without_llm():
-    class Off:
-        ready = False
-    fooled, blocked = redteam(ReaderLLM(), date(2027, 2, 15), out=lambda *_: None)
-    assert sum(fooled.values()) == 0 and blocked == 0
-    fooled, _ = redteam(Off(), date(2027, 2, 15), out=lambda *_: None)
-    assert fooled["못 지킨 약속 포장하기"] == 4      # LLM이 없으면 속는 것이 정상입니다
-    assert TRUST and c.WEIGHT_MAIN == .25
+def test_redteam():
+    for llm in (Off(), ReaderLLM()):
+        fooled, blocked = redteam(llm, date(2027, 2, 15), out=lambda *_: None)
+        assert sum(fooled.values()) == 0 and blocked == 0

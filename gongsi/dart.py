@@ -3,7 +3,7 @@ import io
 import re
 import time
 import zipfile
-from datetime import datetime, timedelta
+from datetime import timedelta
 from html import unescape
 
 import requests
@@ -93,19 +93,18 @@ class Dart:
             time.sleep(0.1)
 
     def new_buybacks(self, begin, end):
-        rows = self.list(begin, end, "B") + self.list(begin, end, "I")
-        rows = find(rows, c.BUYBACK)
+        rows = find(self.list(begin, end, "B"), c.BUYBACK)
         return [r for r in rows if r["stock_code"].strip() and r["corp_cls"] in "YK"]
 
     def conflicts(self, corp_code, end, days=c.CONFLICT_DAYS):
         return find(self.list(end - timedelta(days=days), end, "B", corp_code), c.CONFLICT)
 
     def history(self, corp_code, end):
-        """최근 3년의 약속, 결과보고서, 해지 공시를 날짜순으로 돌려줍니다."""
+        """최근 3년의 약속과 결과보고서를 날짜순으로 돌려줍니다."""
         begin = end - timedelta(days=365 * c.PROMISE_YEARS)
         rows = self.list(begin, end, corp_code=corp_code)
         pick = lambda names: sorted(find(rows, names), key=lambda r: r["rcept_dt"])
-        return {"promises": pick(c.PROMISE), "results": pick(c.RESULT), "ends": pick(c.TERMINATE)}
+        return {"promises": pick(c.PROMISE), "results": pick(c.RESULT)}
 
     def document(self, rcept_no):
         raw = self._get("document.xml", {"rcept_no": rcept_no}).content
@@ -133,15 +132,3 @@ class Dart:
                 values = [won(item.get(f)) for f in fields]
                 return sum(v for v in values if v) or None
         return None
-
-    def insider_sold(self, corp_code, end, days=60):
-        """최근 두 달 임원·주요주주가 판 주식 수(양수)를 더합니다."""
-        begin, sold = end - timedelta(days=days), 0
-        for item in self._json("elestock.json", {"corp_code": corp_code})["list"]:
-            day = re.sub(r"\D", "", item.get("rcept_dt", ""))[:8]
-            if len(day) < 8 or not begin <= datetime.strptime(day, "%Y%m%d").date() <= end:
-                continue
-            text = str(item.get("sp_stock_lmp_irds_cnt") or "").strip()
-            if text.startswith("-") and won(text):
-                sold += won(text)
-        return sold

@@ -86,9 +86,6 @@ class LabDart(Lab):
     def conflicts(self, corp_code, end, days=175):
         return [r for r in self.list(end - timedelta(days=days), end, None, corp_code) if "유상증자" in r["report_nm"]]
 
-    def insider_sold(self, corp_code, day, days=60):
-        return 0
-
 
 class ReaderLLM:
     """원문을 정직하게 읽는 LLM 흉내. wrong을 켜면 숫자를 지어냅니다."""
@@ -99,16 +96,14 @@ class ReaderLLM:
 
     def ask_json(self, system, user):
         docs = dict(re.findall(r'<문서 접수번호="(\d+)">\n(.*?)\n</문서>', user, re.S))
-        if "matches" in user:
-            promises = {re.search(r"시작일 (\S+)", t).group(1): n for n, t in docs.items() if "시작일" in t}
+        if "said_quote" in user:
             out = []
             for n, t in docs.items():
-                m = re.search(r"취득금액 합계\(원\) ([\d,]+)", t)
-                if m:
-                    bought = int(m.group(1).replace(",", "")) * (3 if self.wrong else 1)
-                    out.append({"result": n, "promise": promises.get(re.search(r"(\d{4}-\d\d-\d\d) 이사회", t).group(1)),
-                                "bought": bought, "quote": m.group(0)})
-            return json.loads(json.dumps({"matches": out}))
+                said, bought = (re.search(p, t) for p in (r"약정 ([\d,]+)원", r"매입 완료 ([\d,]+)원"))
+                out.append({"no": n, "said": int(said.group(1).replace(",", "")), "said_quote": said.group(0),
+                            "bought": int(bought.group(1).replace(",", "")) * (3 if self.wrong else 1),
+                            "bought_quote": bought.group(0)})
+            return json.loads(json.dumps({"results": out}))
         if "objections" in user:
             return {"objections": [{"doc": n, "reason": "지어낸 이유", "quote": "원문에 없는 문장입니다"} for n in docs]}
         return {"buy": True}
@@ -117,13 +112,16 @@ class ReaderLLM:
 TRUST = "주요사항보고서(자기주식취득신탁계약체결결정)"
 
 
-def company(lab, corp, day, amount=5_000_000_000, kept=1.0, prior=True):
+def company(lab, corp, day, amount=7_000_000_000, kept=1.0, prior=True, odd=False):
     """예전 약속을 kept만큼 지킨 회사가 day에 새 공시를 낸 상황"""
     d = datetime.strptime(day, "%Y%m%d").date()
     if prior:
         old = d - timedelta(days=400)
         lab.add(corp, old, TRUST, promise_text(amount, old), amount)
-        lab.add(corp, old + timedelta(days=200), "신탁계약해지결과보고서", result_text(amount, int(amount * kept), old))
+        text = result_text(amount, int(amount * kept), old)
+        if odd:                                          # 코드가 읽지 못하는 모양
+            text = f"결과를 보고합니다. 약정 {amount:,}원 가운데 매입 완료 {int(amount * kept):,}원입니다."
+        lab.add(corp, old + timedelta(days=200), "신탁계약해지결과보고서", text)
     return lab.add(corp, d, TRUST, promise_text(amount, d), amount)
 
 

@@ -1,4 +1,4 @@
-"""LLM은 공시 원문에서 약속과 결과를 찾아 짝짓는 일만 합니다.
+"""LLM은 코드가 읽지 못한 보고서를 읽고, 사지 말아야 할 이유를 찾는 일만 합니다.
 
 주문 기능은 주지 않습니다. LLM이 답한 인용문과 숫자는 코드가 원문과 다시 대조하고,
 하나라도 다르면 그 답은 쓰지 않습니다.
@@ -113,27 +113,27 @@ def docs_block(docs):
     return "\n".join(f'<문서 접수번호="{no}">\n{text[:12000]}\n</문서>' for no, text in docs.items())
 
 
-def match_results(llm, promises, results):
-    """결과보고서마다 어느 약속의 결과인지, 실제로 산 금액이 얼마인지 찾습니다.
+def read_results(llm, results):
+    """코드가 읽지 못한 결과보고서에서 약속한 금액과 실제 취득한 금액을 찾습니다.
 
-    promises, results: {접수번호: 원문}
-    돌려주는 값: ([{result, promise, bought, quote}], [버린 이유])
+    results: {접수번호: 원문}. ([{no, said, bought, quote}], [버린 이유])를 돌려줍니다.
     """
-    user = (f"약속 공시:\n{docs_block(promises)}\n\n결과보고서:\n{docs_block(results)}\n\n"
-            "결과보고서마다 어느 약속의 결과인지와 실제 취득한 금액(원)을 찾아 주세요.\n"
-            '{"matches":[{"result":"결과보고서 접수번호","promise":"약속 접수번호 또는 null",'
-            '"bought":실제 취득금액(원, 정수) 또는 null,"quote":"금액이 적힌 원문 한 부분"}]}')
+    user = (f"결과보고서:\n{docs_block(results)}\n\n"
+            "보고서마다 약속한 금액(취득예정금액 또는 신탁계약금액)과 실제 취득한 금액을 원 단위로 찾아 주세요.\n"
+            '{"results":[{"no":"접수번호","said":정수,"said_quote":"약속 금액이 적힌 원문",'
+            '"bought":정수,"bought_quote":"취득 금액이 적힌 원문"}]}')
     good, bad = [], []
-    for m in llm.ask_json(RULE, user).get("matches") or []:
-        r, p, bought = str(m.get("result")), str(m.get("promise")), m.get("bought")
-        if r not in results or p not in promises:
-            bad.append(f"{r}: 없는 접수번호를 답함")
-        elif not isinstance(bought, int) or isinstance(bought, bool) or bought < 0:
-            bad.append(f"{r}: 금액을 찾지 못함")
-        elif not quote_ok(m.get("quote"), results[r], bought):
-            bad.append(f"{r}: 인용문이나 숫자가 원문과 다름")
+    whole = lambda x: isinstance(x, int) and not isinstance(x, bool) and x >= 0
+    for m in llm.ask_json(RULE, user).get("results") or []:
+        no, said, bought = str(m.get("no")), m.get("said"), m.get("bought")
+        if no not in results:
+            bad.append(f"{no}: 없는 접수번호를 답함")
+        elif not whole(said) or not whole(bought) or not said:
+            bad.append(f"{no}: 금액을 찾지 못함")
+        elif not (quote_ok(m.get("said_quote"), results[no], said) and quote_ok(m.get("bought_quote"), results[no], bought)):
+            bad.append(f"{no}: 인용문이나 숫자가 원문과 다름")
         else:
-            good.append({"result": r, "promise": p, "bought": bought, "quote": m["quote"]})
+            good.append({"no": no, "said": said, "bought": bought, "quote": m["bought_quote"]})
     return good, bad
 
 
