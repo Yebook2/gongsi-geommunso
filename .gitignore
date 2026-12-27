@@ -4,6 +4,7 @@
 *.db
 *.db-journal
 result.csv
+data/
 STOP
 __pycache__/
 .pytest_cache/

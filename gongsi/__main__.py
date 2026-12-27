@@ -8,6 +8,7 @@
   python -m gongsi why 005930      왜 샀는지, 왜 안 샀는지 봅니다
   python -m gongsi stop            새로 사는 것을 멈춥니다(손절과 매도는 계속)
   python -m gongsi resume          다시 사도록 합니다
+  python -m gongsi collect         과거 공시를 data 폴더에 모읍니다(시험용)
   python -m gongsi redteam         가짜 호재 시험을 합니다(키 없이 가능)
   python -m gongsi buy 005930 1    연결 시험용으로 1주를 삽니다(sell도 같음)
 """
@@ -22,6 +23,7 @@ from pathlib import Path
 
 from . import config as c
 from .agent import Agent
+from .collect import collect
 from .dart import Dart, DartError
 from .kiwoom import Kiwoom, KiwoomError
 from .llm import LLM, LLMError
@@ -189,6 +191,8 @@ def main(args):
     elif cmd == "resume":
         Path("STOP").unlink(missing_ok=True)
         print("다시 매수합니다.")
+    elif cmd == "collect":
+        collect(Dart())
     elif cmd == "redteam":
         redteam(LLM())
     elif cmd in ("buy", "sell") and rest:
