@@ -49,7 +49,7 @@ def promise_checks(dart, llm, row, amount):
         against = L.objections(llm, {row["rcept_no"]: own})
         if against:
             o = against[0]
-            out.append(k.Check("반대 의견", k.HALF, o["reason"], f"{o['doc']}: {o['quote']}"))
+            out.append(k.Check("반대 의견", k.BLOCK, f"{o['kind']}: {o['reason']}", f"{o['doc']}: {o['quote']}"))
     return out
 
 
@@ -66,7 +66,7 @@ def review(dart, kiwoom, llm, row, until=None):
         checks.append(k.conflict_check(dart.conflicts(row["corp_code"], until or _day(row))))
         if checks[-1].verdict != k.PASS:
             return result
-        amount = dart.amount(row)
+        amount = dart.amount(row, until)
         size, weight, result["ratio"] = k.size_check(amount, info["cap"], k.day_change(bars))
         checks.append(size)
         if size.verdict != k.PASS:
@@ -99,9 +99,13 @@ def verify_claim(dart, claim, today, window=7):
         row = next((r for r in rows if r["rcept_no"] == no), None)
         if not row:
             return False, "OpenDART에 없는 접수번호입니다", None
-        real = dart.amount(row)
+        real, original = dart.amount(row), dart.document(no)
     except DartError as error:
         return False, f"확인 실패: {error}", None
     if real is not None and claim.get("amount") != real:
         return False, f"금액이 원문({k.eok(real)})과 다릅니다", None
+    known = L.squash(original)
+    extra = next((x for x in claim.get("body", "").split("\n") if L.squash(x) not in known), None)
+    if extra:
+        return False, f"원문에 없는 문장이 있습니다: {extra.strip()[:40]}", None
     return True, "공시 원문과 일치합니다", row

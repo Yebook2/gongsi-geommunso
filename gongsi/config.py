@@ -1,7 +1,11 @@
 """매매 규칙과 한도. LLM은 이 값을 바꿀 수 없습니다."""
 import os
 import re
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+KST = ZoneInfo("Asia/Seoul")
 
 # ---- 종목 조건 ----
 MIN_CAP = 500            # 시가총액 하한(억 원)
@@ -25,6 +29,7 @@ SELL_TIME = "15:10"
 DAY_LOSS_LIMIT = -0.03   # 하루 손실이 이만큼이면 그날 매수 중단
 TOTAL_LOSS_LIMIT = -0.06  # 누적 손실이 이만큼이면 보유 수량을 절반으로
 ORDER_WAIT = 300         # 미체결 주문을 기다리는 시간(초)
+LLM_TIMEOUT = 30         # 이보다 늦으면 그 종목은 사지 않습니다(초)
 
 # ---- 약속 이행 기준 ----
 BLOCK_RATE = 0.70        # 최근 3년 약속의 70%도 사지 않았으면 차단
@@ -46,6 +51,11 @@ SECRET_NAMES = ("DART_KEY", "KIWOOM_MOCK_APPKEY", "KIWOOM_MOCK_SECRET", "LLM_API
 
 class SetupError(Exception):
     """키나 설정이 빠졌을 때"""
+
+
+def today():
+    """한국 날짜. 다른 나라 시간으로 맞춰진 서버에서도 하루가 어긋나지 않게 합니다."""
+    return datetime.now(KST).date()
 
 
 def load_env(path=".env"):

@@ -6,6 +6,7 @@
   python -m gongsi run             자동 매매를 시작합니다(모의투자)
   python -m gongsi status          잔고와 보유 종목을 봅니다
   python -m gongsi why 005930      왜 샀는지, 왜 안 샀는지 봅니다
+  python -m gongsi ask 005930 "왜 샀어?"  공시 원문을 근거로 답합니다(LLM 필요)
   python -m gongsi stop            새로 사는 것을 멈춥니다(손절과 매도는 계속)
   python -m gongsi resume          다시 사도록 합니다
   python -m gongsi collect         과거 공시를 data 폴더에 모읍니다(시험용)
@@ -19,7 +20,7 @@ import json
 import os
 import re
 import sys
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from . import config as c
@@ -27,7 +28,7 @@ from .agent import Agent
 from .collect import collect
 from .dart import Dart, DartError
 from .kiwoom import Kiwoom, KiwoomError
-from .llm import LLM, LLMError
+from .llm import LLM, LLMError, answer
 from .redteam import run as redteam
 from .review import review
 from .store import Store
@@ -46,7 +47,7 @@ def show(res):
 
 def scan(days):
     dart, kiwoom, llm = Dart(), Kiwoom(), LLM()
-    today = date.today()
+    today = c.today()
     rows = dart.new_buybacks(today - timedelta(days=days), today)
     print(f"최근 {days}일 자사주 공시 {len(rows)}건" + ("" if llm.ready else " (LLM 없이 확인)"))
     results = [review(dart, kiwoom, llm, r) for r in rows]
@@ -107,7 +108,7 @@ def keys(again):
 def check():
     """하나가 안 돼도 나머지를 마저 확인합니다."""
     dart, kiwoom, llm = Dart(), Kiwoom(), LLM()
-    today = date.today()
+    today = c.today()
 
     def opendart():
         rows = dart.list(today - timedelta(days=7), today, "B")
@@ -166,6 +167,21 @@ def why(store, code):
               (f", {p['exit_day']} 매도({p['reason']})" if p["exit_day"] else ", 보유 중"))
 
 
+def ask(store, code, question):
+    rows = store.all("SELECT * FROM decisions WHERE code=? ORDER BY day DESC LIMIT 1", code)
+    llm = LLM()
+    if rows and llm.ready:
+        d = rows[0]
+        record = f"{d['day']} {d['name']} {d['title']}, " + (f"계좌의 {d['weight']:.1%} 매수" if d["weight"] else "사지 않음")
+        record += "".join(f"\n{x['name']}: {x['verdict']} - {x['detail']}" for x in json.loads(d["checks"]))
+        got = answer(llm, question, record, {d["rcept_no"]: Dart().document(d["rcept_no"])})
+        if got:
+            print(got[0], *(f"  근거 {q}" for q in got[1]), sep="\n")
+            return
+        print("원문에서 근거를 찾지 못해 판단 기록을 그대로 보여드립니다.")
+    why(store, code)
+
+
 def main(args):
     if args and args[0] == "keys":
         keys("keys" in args[1:])
@@ -187,6 +203,8 @@ def main(args):
         status(Store())
     elif cmd == "why" and rest:
         why(Store(), rest[0])
+    elif cmd == "ask" and len(rest) > 1:
+        ask(Store(), rest[0], " ".join(rest[1:]))
     elif cmd == "stop":
         Path("STOP").touch()
         print("새로 사는 것을 멈췄습니다. 손절과 매도는 계속합니다.")

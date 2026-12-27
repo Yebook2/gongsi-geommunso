@@ -146,7 +146,7 @@ def documents(dart, root):
 
 
 def collect(dart, root="data", today=None):
-    root, today = Path(root), today or date.today()
+    root, today = Path(root), today or c.today()
     for sub in ("list", "docs"):
         (root / sub).mkdir(parents=True, exist_ok=True)
     print("과거 공시를 모읍니다. 멈추려면 Ctrl+C를 누르세요. 다시 실행하면 이어서 받습니다.")

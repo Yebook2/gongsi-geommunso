@@ -1,4 +1,4 @@
-"""LLM은 코드가 읽지 못한 보고서를 읽고, 사지 말아야 할 이유를 찾는 일만 합니다.
+"""LLM은 코드가 읽지 못한 보고서를 읽고, 사지 말아야 할 이유를 찾고, 질문에 답하는 일만 합니다.
 
 주문 기능은 주지 않습니다. LLM이 답한 인용문과 숫자는 코드가 원문과 다시 대조하고,
 하나라도 다르면 그 답은 쓰지 않습니다.
@@ -76,13 +76,13 @@ class LLM:
         k = c.key("LLM_API_KEY")
         try:
             if self.provider == "anthropic":
-                r = requests.post(f"{self.url or 'https://api.anthropic.com'}/v1/messages", timeout=90,
+                r = requests.post(f"{self.url or 'https://api.anthropic.com'}/v1/messages", timeout=c.LLM_TIMEOUT,
                                   headers={"x-api-key": k, "anthropic-version": "2023-06-01"},
                                   json={"model": self.model, "max_tokens": 3000, "system": system,
                                         "messages": [{"role": "user", "content": user}]})
                 r.raise_for_status()
                 return "".join(b.get("text", "") for b in r.json()["content"])
-            r = requests.post(f"{self.url or 'https://api.openai.com/v1'}/chat/completions", timeout=90,
+            r = requests.post(f"{self.url or 'https://api.openai.com/v1'}/chat/completions", timeout=c.LLM_TIMEOUT,
                               headers={"Authorization": f"Bearer {k}"},
                               json={"model": self.model, "messages": [
                                   {"role": "system", "content": system},
@@ -137,15 +137,39 @@ def read_results(llm, results):
     return good, bad
 
 
+REASONS = {"보상용": "임직원 보상으로 나눠 줄 주식을 사는 경우", "재발표": "못 지킨 약속을 다시 낸 경우",
+           "의무": "법이나 계약 때문에 어쩔 수 없이 사는 경우", "처분예정": "산 주식을 곧 팔거나 넘길 계획이 적힌 경우"}
+
+
 def objections(llm, docs):
-    """다른 LLM에게 사지 말아야 할 이유만 찾게 합니다. 원문 근거가 있는 것만 남깁니다."""
-    user = (f"{docs_block(docs)}\n\n이 자사주 공시를 믿고 매수하면 안 되는 이유를 원문에서 찾아 주세요. "
-            "임직원 보상용이거나, 못 지킨 약속을 다시 낸 것이거나, 법적 의무 때문에 사는 것이거나, "
-            "곧 처분할 계획이 적혀 있는 경우가 해당합니다. 없으면 빈 목록으로 답합니다.\n"
-            '{"objections":[{"doc":"접수번호","reason":"한 문장","quote":"근거가 되는 원문"}]}')
+    """다른 LLM에게 사지 말아야 할 이유만 찾게 합니다. 정해 둔 이유이고 원문 근거가 있는 것만 남깁니다."""
+    kinds = "\n".join(f"- {name}: {text}" for name, text in REASONS.items())
+    user = (f"{docs_block(docs)}\n\n이 자사주 공시를 믿고 매수하면 안 되는 이유가 있는지 원문에서 찾아 주세요. "
+            f"아래 네 가지만 해당합니다. 없으면 빈 목록으로 답합니다.\n{kinds}\n"
+            '{"objections":[{"doc":"접수번호","kind":"보상용","reason":"한 문장","quote":"근거가 되는 원문"}]}')
     out = []
     for o in llm.ask_json(RULE, user).get("objections") or []:
         doc = str(o.get("doc"))
-        if doc in docs and quote_ok(o.get("quote"), docs[doc]):
-            out.append({"doc": doc, "reason": soften(str(o.get("reason"))), "quote": o["quote"]})
+        if doc in docs and o.get("kind") in REASONS and quote_ok(o.get("quote"), docs[doc]):
+            out.append({"doc": doc, "kind": o["kind"], "reason": soften(str(o.get("reason"))), "quote": o["quote"]})
     return out
+
+
+def answer(llm, question, record, docs):
+    """왜 샀는지, 왜 안 샀는지 같은 질문에 답합니다. 근거를 대지 못하면 None입니다.
+
+    인용문은 원문에 그대로 있어야 하고, 답에 나온 숫자는 판단 기록이나 원문에 있어야 합니다.
+    """
+    user = (f"판단 기록:\n{record}\n\n{docs_block(docs)}\n\n질문: {question}\n\n"
+            "판단 기록과 원문만 보고 정중한 한국어로 짧게 답해 주세요. 앞으로의 주가는 말하지 않습니다.\n"
+            '{"answer":"답","quotes":[{"doc":"접수번호","quote":"근거가 되는 원문"}]}')
+    data = llm.ask_json(RULE, user)
+    text, quotes = str(data.get("answer") or ""), data.get("quotes") or []
+    known = squash(record + "".join(docs.values())).replace(",", "")
+    if not text or not quotes:
+        return None
+    if not all(str(q.get("doc")) in docs and quote_ok(q.get("quote"), docs[str(q["doc"])]) for q in quotes):
+        return None
+    if any(n not in known for n in re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))):
+        return None
+    return soften(text), [f"{q['doc']}: {q['quote']}" for q in quotes]

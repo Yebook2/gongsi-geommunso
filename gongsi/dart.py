@@ -68,7 +68,10 @@ class Dart:
             raise DartError(c.redact(error)) from None
 
     def _json(self, path, params):
-        data = self._get(path, params).json()
+        try:
+            data = self._get(path, params).json()
+        except ValueError:
+            raise DartError("OpenDART 답을 읽을 수 없습니다") from None
         if data.get("status") == "013":      # 조회된 자료 없음
             return {"list": [], "total_page": 0}
         if data.get("status") != "000":
@@ -116,8 +119,11 @@ class Dart:
         except (zipfile.BadZipFile, IndexError):
             raise DartError(f"원문을 열 수 없습니다: {rcept_no}") from None
 
-    def amount(self, row):
-        """약속한 금액(원). OpenDART가 정리해 둔 값을 쓰고, 없으면 None입니다."""
+    def amount(self, row, until=None):
+        """약속한 금액(원). OpenDART가 정리해 둔 값을 쓰고, 없으면 None입니다.
+
+        공시가 정정되면 OpenDART에는 정정 공시의 접수번호만 남습니다. 그때는 바로 다음 정정 공시의 금액을 씁니다.
+        """
         name = clean_name(row)
         if "신탁계약체결" in name:
             path, fields = "tsstkAqTrctrCnsDecsn.json", ("ctr_prc",)
@@ -126,9 +132,10 @@ class Dart:
         else:
             return None
         day = row["rcept_dt"]
-        data = self._json(path, {"corp_code": row["corp_code"], "bgn_de": day, "end_de": day})
-        for item in data["list"]:
-            if item.get("rcept_no") == row["rcept_no"]:
-                values = [won(item.get(f)) for f in fields]
-                return sum(v for v in values if v) or None
-        return None
+        end = max(day, f"{until:%Y%m%d}") if until else day
+        data = self._json(path, {"corp_code": row["corp_code"], "bgn_de": day, "end_de": end})
+        later = sorted((x for x in data["list"] if str(x.get("rcept_no")) >= row["rcept_no"]),
+                       key=lambda x: x["rcept_no"])
+        if not later:
+            return None
+        return sum(v for v in (won(later[0].get(f)) for f in fields) if v) or None

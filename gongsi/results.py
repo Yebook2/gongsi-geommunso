@@ -64,3 +64,9 @@ def read(name, text):
     """(약속한 금액, 실제로 산 금액)을 원 단위로 돌려줍니다. 읽지 못하면 None입니다."""
     got = _trust(text) if "해지결과" in name else _direct(text) if "취득결과" in name else None
     return got if got and 0 <= got[1] / got[0] <= 1.3 else None
+
+
+def contract_start(text):
+    """신탁계약해지결정에서 해지하는 계약의 시작일(YYYYMMDD)을 찾습니다. 없으면 None입니다."""
+    m = re.search(r"시작일[^\d]{0,20}(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})", text)
+    return f"{m.group(1)}{int(m.group(2)):02d}{int(m.group(3)):02d}" if m else None

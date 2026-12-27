@@ -2,7 +2,8 @@
 import time
 from datetime import datetime
 
-from .agent import CLOCK_STOCK, KST
+from .agent import CLOCK_STOCK
+from .config import KST
 from .kiwoom import KiwoomError
 
 WAIT = 60        # 체결을 기다리는 시간(초)
